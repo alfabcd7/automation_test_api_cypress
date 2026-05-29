@@ -1,0 +1,148 @@
+
+1. CASOS DE PRUEBA Y RESULTADOS ESPERADOS
+
+CP-API-01: Crear un nuevo usuario en signup
+  Endpoint: POST /signup
+  Entrada:  { "username": "<unico>", "password": "TestPass1234" }
+  Salida observada:
+    Status: 200 OK
+    Body:   "" (string vacio)
+  Hallazgo: La API no retorna confirmacion explicita del recurso
+            creado (ni id, ni objeto user). Solo un 200 con body
+            vacio. Esto dificulta validaciones robustas y obliga
+            a inferir el exito por ausencia de error.
+
+CP-API-02: Intentar crear un usuario ya existente
+  Endpoint: POST /signup
+  Entrada:  { "username": "<mismo que CP-01>", "password": "..." }
+  Salida observada:
+    Status: 200 OK
+    Body:   { "errorMessage": "This user already exist." }
+  Hallazgo: La API responde 200 OK incluso cuando la operacion
+            falla logicamente. Esto viola las convenciones REST,
+            donde un conflicto deberia ser 409 Conflict. El
+            cliente debe inspeccionar el body para determinar
+            el resultado real.
+
+CP-API-03: Login con credenciales correctas
+  Endpoint: POST /login
+  Entrada:  { "username": "<existente>", "password": "<correcto>" }
+  Salida observada:
+    Status: 200 OK
+    Body:   { "Auth_token": "<token string>" }
+  Hallazgo: El token se devuelve en texto plano sobre HTTPS
+            (correcto), pero no se observa expiracion ni refresh.
+            Habria que confirmar con desarrollo el TTL del token.
+
+CP-API-04: Login con password incorrecto
+  Endpoint: POST /login
+  Entrada:  { "username": "<existente>", "password": "<incorrecto>" }
+  Salida observada:
+    Status: 200 OK
+    Body:   { "errorMessage": "Wrong password." }
+  Hallazgo: Igual que CP-02: 200 OK aunque falle. Ademas, el
+            mensaje "Wrong password" revela que el usuario SI
+            existe, lo cual es un problema de seguridad por
+            enumeration.
+
+2. HALLAZGOS CONSOLIDADOS
+
+1 - VIOLACION DE CONVENCIONES REST
+     La API responde siempre 200 OK, incluso en errores logicos.
+
+2 - USER ENUMERATION (PROBLEMA DE SEGURIDAD)
+     El mensaje "Wrong password" en CP-API-04 confirma que el
+     username existe. Un atacante puede iterar usernames hasta
+     descubrir cuentas validas. La respuesta deberia ser
+     generica: "Invalid credentials" sin distinguir entre
+     usuario o password.
+     Severidad: ALTA (riesgo de seguridad)
+
+3 - NO HAY VALIDACIONES DE FORTALEZA DE PASSWORD
+     La API acepta cualquier string como password en signup
+     ("a", "123", etc). No hay reglas de complejidad minima.
+     Severidad: MEDIA
+
+4 - RESPUESTA DE SIGNUP EXITOSO ES BODY VACIO
+     No se retorna el recurso creado ni un id. Esto fuerza al
+     cliente a hacer un login posterior para obtener cualquier
+     dato del usuario. Diseño sub-optimo de API.
+     Severidad: BAJA (calidad de API, no funcional)
+
+5 - NO HAY RATE LIMITING APARENTE
+     Las pruebas pueden ejecutarse rapidamente en bucle sin
+     que el servidor responda con 429 Too Many Requests. Esto
+     facilita ataques de fuerza bruta sobre /login.
+     Severidad: ALTA (riesgo de seguridad)
+
+6 - TOKEN SIN EXPIRACION VISIBLE
+     El Auth_token no incluye campos de expiracion ni hay
+     endpoint de refresh documentado.
+     Severidad: MEDIA
+
+7 - CONTRATO INCONSISTENTE EN /login
+      Respuesta exitosa: text/plain con formato
+          "Auth_token: <base64del_username>"
+      Respuesta fallida: application/json con
+          { "errorMessage": "Wrong password." }
+      Misma URL, dos formatos distintos. Obliga al cliente a
+      detectar el tipo antes de parsear.
+      Severidad: MEDIA
+
+  8 - "Auth_token" FORJABLE TRIVIALMENTE (CRITICO)
+      El "Auth_token" devuelto es solo base64(username), sin
+      firma ni validacion criptografica. Cualquiera puede
+      forjar un token valido para otro usuario codificando su
+      username en base64. No es un token real.
+      Verificado: el token cWFfbG9naW5fMTc4MDA4MjkwNjY5ODE3ODA2ODI=
+      decodifica al username usado en la prueba.
+      Severidad: CRITICA
+
+3. DECISIONES ARQUITECTONICAS
+Se aplicaron las siguientes decisiones, alineadas con el
+proyecto E2E UI para mantener consistencia entre los dos repos:
+
+  - Separacion src/ vs tests/:
+      Convencion estandar. Codigo de soporte separado del
+      codigo de prueba.
+
+  - Service Layer (en lugar de Page Object Model):
+      Equivalente conceptual a POM pero para APIs. AuthService
+      encapsula los endpoints. Si cambian, se toca un archivo.
+
+  - Endpoints aislados en src/config/:
+      Paths relativos (/signup, /login) en archivo separado.
+      Si se renombra un endpoint, no se busca en multiples
+      archivos.
+
+  - Contratos en src/types/:
+      SignupResponseBody y LoginResponseBody modelados como
+      union types (exito | error), reflejando la API real.
+
+  - Path aliases:
+      @services/*, @config/*, @models/*. Imports cortos y
+      refactor-friendly.
+
+  - Captura sistematica de evidencia:
+      Cada caso genera un JSON en evidence/ con request y
+      response completos (status, headers, body, duracion).
+      Satisface el requisito explicito del ejercicio.
+
+  - Idempotencia:
+      Usernames con timestamp, la suite puede ejecutarse N
+      veces sin tener que limpiar estado.
+
+  - failOnStatusCode: false en cy.request:
+      Permite validar respuestas de error sin que Cypress
+      aborte el test prematuramente.
+
+
+
+5. CONCLUSION
+La API de Demoblaze cumple funcionalmente con los flujos basicos
+de signup y login, pero presenta debilidades importantes:
+  - Adherencia a convenciones REST (todo 200 OK)
+  - Seguridad (user enumeration, ausencia de rate limiting)
+  - Calidad del contrato (respuestas pobres en signup exitoso)
+
+NOTA: CP-API-03 queda fallando intencionalmente.

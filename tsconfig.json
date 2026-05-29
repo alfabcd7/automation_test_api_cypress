@@ -1,0 +1,26 @@
+{
+  "compilerOptions": {
+    "target": "ES2020",
+    "lib": ["ES2020", "DOM"],
+    "module": "ESNext",
+    "moduleResolution": "node",
+    "types": ["cypress", "node"],
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "noEmit": true,
+    "allowSyntheticDefaultImports": true,
+    "baseUrl": ".",
+    "paths": {
+      "@services/*": ["src/services/*"],
+      "@config/*": ["src/config/*"],
+      "@models/*": ["src/types/*"],
+      "@support/*": ["src/support/*"]
+    }
+  },
+  "include": ["src/**/*.ts", "tests/**/*.ts", "cypress.config.ts"],
+  "exclude": ["node_modules", "evidence", "reports"]
+}
